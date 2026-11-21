@@ -2,6 +2,8 @@
 definePageMeta({
    layout: 'dashboard',
    ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'handling-unit:read',
 })
 
 // useHead({

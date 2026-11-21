@@ -7,7 +7,7 @@ import { INITIAL_SIDEBAR } from '~/constants'
 
 const route = useRoute()
 const toast = useToast()
-const { hasAccess } = useAccess()
+const { hasAccess, hasAccessModule } = useAccess()
 const authStore = useAuthStore()
 const userStore = useUserStore()
 
@@ -20,10 +20,12 @@ const links = [
       label: 'Analytics',
    },
    {
+      type: 'trigger',
       label: 'Overview',
       description: 'Overview page',
       icon: 'i-lucide-house',
       to: '/dashboard',
+      permission: 'overview:',
       onSelect: () => {
          activePageName.value = 'Overview'
          useHead({ title: `Dashboard | ${activePageName.value}` })
@@ -34,50 +36,60 @@ const links = [
       label: 'Master Data',
    },
    {
+      type: 'trigger',
       label: 'Customer',
       description: 'Customer management',
       icon: 'i-lucide-users',
       to: '/dashboard/customer',
+      permission: 'customer:',
       onSelect: () => {
          activePageName.value = 'Customer'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Product',
       description: 'Product management',
       icon: 'i-lucide-package',
       to: '/dashboard/product',
+      permission: 'product:',
       onSelect: () => {
          activePageName.value = 'Product'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Warehouse',
       description: 'Warehouse management',
       icon: 'i-lucide-warehouse',
       to: '/dashboard/warehouse',
+      permission: 'warehouse:',
       onSelect: () => {
          activePageName.value = 'Warehouse'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Locations',
       description: 'Location management',
       icon: 'i-lucide-map-pin',
       to: '/dashboard/location',
+      permission: 'location:',
       onSelect: () => {
          activePageName.value = 'Locations'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'UOMS',
       description: 'UOMS management',
       icon: 'i-lucide-ruler',
       to: '/dashboard/uoms',
+      permission: 'uoms:',
       onSelect: () => {
          activePageName.value = 'UOMS'
          useHead({ title: `Dashboard | ${activePageName.value}` })
@@ -88,30 +100,36 @@ const links = [
       label: 'Transactions',
    },
    {
+      type: 'trigger',
       label: 'Inbound Orders',
       icon: 'i-lucide-package-plus',
       description: 'Inbound Orders management',
       to: '/dashboard/inbound-orders',
+      permission: 'inbound-order:',
       onSelect: () => {
          activePageName.value = 'Inbound Orders'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Receivings',
       icon: 'i-lucide-clipboard-check',
       description: 'Receivings management',
       to: '/dashboard/receivings',
+      permission: 'receiving:',
       onSelect: () => {
          activePageName.value = 'Receivings'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Handling Unit',
       icon: 'i-lucide-boxes',
       description: 'Handling Unit management',
       to: '/dashboard/handling-unit',
+      permission: 'handling-unit:',
       onSelect: () => {
          activePageName.value = 'Handling Unit'
          useHead({ title: `Dashboard | ${activePageName.value}` })
@@ -122,20 +140,24 @@ const links = [
       label: 'Users Management',
    },
    {
+      type: 'trigger',
       label: 'Users',
       description: 'Users management',
       icon: 'i-lucide-circle-user',
       to: '/dashboard/users',
+      permission: 'user:',
       onSelect: () => {
          activePageName.value = 'Users'
          useHead({ title: `Dashboard | ${activePageName.value}` })
       },
    },
    {
+      type: 'trigger',
       label: 'Roles',
       description: 'Roles management',
       icon: 'i-lucide-user-shield',
       to: '/dashboard/roles',
+      permission: 'role:',
       onSelect: () => {
          activePageName.value = 'Roles'
          useHead({ title: `Dashboard | ${activePageName.value}` })
@@ -144,25 +166,23 @@ const links = [
 ] satisfies NavigationMenuItem[]
 
 const buildSidebarMenuByPermissions = computed<NavigationMenuItem[]>(() => {
-   const permissions = userStore.getPermissions
-   const initialSidebarMenu = { ...INITIAL_SIDEBAR }
    const modules: NavigationMenuItem[] = []
 
-   for (const item in permissions) {
-      const menuItem: NavigationMenuItem = {
-         label: 'Roles',
-         description: 'Roles management',
-         icon: 'i-lucide-user-shield',
-         to: '/dashboard/roles',
-         onSelect: () => {
-            activePageName.value = 'Roles'
-            useHead({ title: `Dashboard | ${activePageName.value}` })
-         },
+   for (const item of links) {
+      if (item.type === 'label') {
+         modules.push(item)
+      }
+
+      if (item.type === 'trigger') {
+         if (hasAccessModule(item.permission)) {
+            modules.push(item)
+         }
       }
    }
 
-   const { analytics, master_data, transactions, user_management } = initialSidebarMenu
-   return [...analytics, ...master_data, ...transactions, ...user_management]
+   return modules
+   // const { analytics, master_data, transactions, user_management } = initialSidebarMenu
+   // return [...analytics, ...master_data, ...transactions, ...user_management]
 })
 
 const showModal = () => {
@@ -197,7 +217,7 @@ onBeforeMount(() => {
 
          <template #default="{ collapsed }">
             <UDashboardSearchButton :collapsed="collapsed" class="bg-transparent ring-default" />
-            <UNavigationMenu :collapsed="collapsed" :items="links" orientation="vertical" tooltip popover />
+            <UNavigationMenu :collapsed="collapsed" :items="buildSidebarMenuByPermissions" orientation="vertical" tooltip popover />
          </template>
 
          <template #footer="{ collapsed }">
@@ -248,24 +268,4 @@ onBeforeMount(() => {
          </template>
       </UDashboardPanel>
    </UDashboardGroup>
-
-   <!-- <UModal
-        v-model:open="open"
-        title="Modal with footer"
-        :ui="{ footer: 'justify-end' }"
-    >
-        <template #body>
-            <div class="">{{ activePageName }}</div>
-        </template>
-
-        <template #footer="{ close }">
-            <UButton
-                label="Cancel"
-                color="neutral"
-                variant="outline"
-                @click="close"
-            />
-            <UButton label="Submit" color="neutral" />
-        </template>
-    </UModal> -->
 </template>

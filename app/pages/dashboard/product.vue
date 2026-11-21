@@ -168,7 +168,12 @@ onBeforeUnmount(() => {
 onMounted(async () => {
    await Promise.all([load(), loadOptions()])
 })
-definePageMeta({ layout: 'dashboard', ssr: false })
+definePageMeta({
+   layout: 'dashboard',
+   ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'product:read',
+})
 useHead({ title: 'Dashboard | Product' })
 </script>
 

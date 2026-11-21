@@ -213,6 +213,8 @@ onMounted(async () => {
 definePageMeta({
    layout: 'dashboard',
    ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'user:read',
 })
 
 useHead({ title: 'Dashboard | Users' })
