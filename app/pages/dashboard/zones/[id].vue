@@ -6,7 +6,6 @@ const zonesStore = useZoneStore()
 const { zone } = storeToRefs(zonesStore)
 
 const id = route.params.id as string
-
 onMounted(async () => {
    await zonesStore.findById(id)
 })
