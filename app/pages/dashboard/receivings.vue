@@ -1,8 +1,10 @@
 <script setup lang="ts">
 definePageMeta({
-    layout: "dashboard",
-    ssr: false,
-});
+   layout: 'dashboard',
+   ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'receiving:read',
+})
 
 // useHead({
 //     title: "Dashboard | Receivings",
@@ -10,5 +12,5 @@ definePageMeta({
 </script>
 
 <template>
-    <div>Receivings</div>
+   <div>Receivings</div>
 </template>
