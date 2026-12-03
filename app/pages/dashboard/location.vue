@@ -1,24 +1,28 @@
 <script setup lang="ts">
+import { watchDebounced } from '@vueuse/core'
 import type { Row } from '@tanstack/vue-table'
-import type { BaseParams, Location } from '~/models'
-import type { LocationFormPayload } from '~/components/form/location/FormCreateEditLocation.vue'
 import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
+import type { LocationFormPayload } from '~/components/form/location/FormCreateEditLocation.vue'
+import type { BaseParams, Location } from '~/models'
 
+// Store and state
 const locationStore = useLocationStore()
 const { locations, locationPagination } = storeToRefs(locationStore)
 const toast = useToast()
-
 const UButton = resolveComponent('UButton')
 const UBadge = resolveComponent('UBadge')
 
-const openForm = ref(false)
-const openDelete = ref(false)
+const isFormOpen = ref(false)
+const isDeleteDialogOpen = ref(false)
 const selectedLocation = ref<Location>()
 const search = ref('')
-let searchTimer: ReturnType<typeof setTimeout> | undefined
+const query = reactive<BaseParams>({
+   page: 1,
+   page_size: 20,
+   search: '',
+})
 
-const query = reactive<BaseParams>({ page: 1, page_size: 20, search: '' })
-
+// Table
 const columns = [
    {
       accessorKey: 'code',
@@ -76,21 +80,22 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': `Edit ${row.original.name}`,
-               onClick: () => onEdit(row.original),
+               onClick: () => openEditForm(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-trash-2',
                color: 'error',
                variant: 'soft',
                size: 'sm',
-               'aria-label': `Hapus ${row.original.name}`,
                loading: locationStore.isLoading('location.remove'),
-               onClick: () => onDelete(row.original),
+               'aria-label': `Hapus ${row.original.name}`,
+               onClick: () => openDeleteDialog(row.original),
             }),
          ]),
    },
 ]
 
+// Data loading
 async function loadLocations() {
    try {
       await locationStore.findAllLocations({ ...query })
@@ -104,9 +109,15 @@ async function loadLocations() {
    }
 }
 
-async function onEdit(location: Location) {
+// Form actions
+function openCreateForm() {
+   selectedLocation.value = undefined
+   isFormOpen.value = true
+}
+
+async function openEditForm(location: Location) {
    selectedLocation.value = location
-   openForm.value = true
+   isFormOpen.value = true
 
    try {
       const detail = await locationStore.findById(location.id)
@@ -120,28 +131,21 @@ async function onEdit(location: Location) {
    }
 }
 
-function onDelete(location: Location) {
-   selectedLocation.value = location
-   openDelete.value = true
-}
-
 function closeForm() {
-   openForm.value = false
+   isFormOpen.value = false
    selectedLocation.value = undefined
 }
 
-async function onFormSubmit({ payload }: { payload: LocationFormPayload }) {
+async function submitForm({ payload }: { payload: LocationFormPayload }) {
    try {
       if (selectedLocation.value) {
          await locationStore.update(selectedLocation.value.id, payload)
-         toast.add({
-            title: 'Location berhasil diperbarui',
-            color: 'success',
-         })
+         toast.add({ title: 'Location berhasil diperbarui', color: 'success' })
       } else {
          await locationStore.create(payload as Extract<LocationFormPayload, { code: string }>)
          toast.add({ title: 'Location berhasil dibuat', color: 'success' })
       }
+
       closeForm()
       await loadLocations()
    } catch (error) {
@@ -154,14 +158,24 @@ async function onFormSubmit({ payload }: { payload: LocationFormPayload }) {
    }
 }
 
-async function onDeleteConfirmed() {
+// Delete actions
+function openDeleteDialog(location: Location) {
+   selectedLocation.value = location
+   isDeleteDialogOpen.value = true
+}
+
+async function confirmDelete() {
    if (!selectedLocation.value) return
 
    try {
       await locationStore.deleteLocation(selectedLocation.value.id)
-      openDelete.value = false
+      isDeleteDialogOpen.value = false
       selectedLocation.value = undefined
-      if (locations.value.length === 1 && query.page > 1) query.page -= 1
+
+      if (locations.value.length === 1 && query.page > 1) {
+         query.page -= 1
+      }
+
       toast.add({ title: 'Location berhasil dihapus', color: 'success' })
       await loadLocations()
    } catch (error) {
@@ -173,46 +187,44 @@ async function onDeleteConfirmed() {
    }
 }
 
-function onPageChange(page: number) {
+// Search and pagination
+function changePage(page: number) {
    query.page = page
    loadLocations()
 }
-function onAddLocation() {
-   selectedLocation.value = undefined
-   openForm.value = true
-}
-watch(search, (value) => {
-   if (searchTimer) clearTimeout(searchTimer)
-   searchTimer = setTimeout(() => {
+
+watchDebounced(
+   search,
+   (value) => {
       query.search = value.trim()
       query.page = 1
       loadLocations()
-   }, 300)
-})
+   },
+   { debounce: 300 }
+)
 
-onBeforeUnmount(() => {
-   if (searchTimer) clearTimeout(searchTimer)
-})
-
+// Page setup
 onMounted(loadLocations)
+
 definePageMeta({
    layout: 'dashboard',
    ssr: false,
    middleware: ['auth', 'permission'],
    permission: 'location:read',
 })
+
 useHead({ title: 'Dashboard | Locations' })
 </script>
 
 <template>
    <div class="flex h-full min-h-0 flex-col gap-5">
-      <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
          <div>
             <h1 class="text-xl font-semibold text-highlighted">Locations</h1>
             <p class="mt-1 text-sm text-muted">Kelola head office dan lokasi warehouse.</p>
          </div>
-         <UButton icon="i-lucide-plus" label="Tambah location" color="primary" @click="onAddLocation" />
-      </div>
+         <UButton icon="i-lucide-plus" label="Tambah location" color="primary" @click="openCreateForm" />
+      </header>
 
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
          <UInput v-model="search" icon="i-lucide-search" placeholder="Cari kode, nama, kota, atau alamat..." class="w-full sm:max-w-sm" aria-label="Cari location" />
@@ -239,18 +251,18 @@ useHead({ title: 'Dashboard | Locations' })
             :page-count="locationPagination.page_size"
             :total="locationPagination.total_items"
             show-edges
-            @update:page="onPageChange"
+            @update:page="changePage"
          />
       </div>
-
-      <FormLocationFormCreateEditLocation
-         v-model:open="openForm"
-         :data="selectedLocation"
-         :loading="locationStore.isLoading('location.create') || locationStore.isLoading('location.update') || locationStore.isLoading('location.findById')"
-         @close="closeForm"
-         @submit="onFormSubmit"
-      />
-
-      <DeleteConfirmationModal v-model:open="openDelete" :item-name="selectedLocation?.name" :loading="locationStore.isLoading('location.remove')" @delete="onDeleteConfirmed" />
    </div>
+
+   <FormLocationFormCreateEditLocation
+      v-model:open="isFormOpen"
+      :data="selectedLocation"
+      :loading="locationStore.isLoading('location.create') || locationStore.isLoading('location.update') || locationStore.isLoading('location.findById')"
+      @close="closeForm"
+      @submit="submitForm"
+   />
+
+   <DeleteConfirmationModal v-model:open="isDeleteDialogOpen" :item-name="selectedLocation?.name" :loading="locationStore.isLoading('location.remove')" @delete="confirmDelete" />
 </template>

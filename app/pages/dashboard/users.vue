@@ -20,7 +20,6 @@ const openForm = ref(false)
 const openDelete = ref(false)
 const selectedUser = ref<User>()
 const search = ref('')
-let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 const query = reactive<BaseParams>({
    page: 1,
@@ -259,6 +258,7 @@ useHead({ title: 'Dashboard | Users' })
          />
       </div>
    </div>
+
    <FormUserFormCreateEditUser
       v-model:open="openForm"
       :data="selectedUser"
@@ -266,6 +266,5 @@ useHead({ title: 'Dashboard | Users' })
       @close="closeForm"
       @submit="onFormSubmit"
    />
-
    <DeleteConfirmationModal v-model:open="openDelete" :item-name="selectedUser?.full_name" :loading="userStore.isLoading('deleteUser')" @delete="onDeleteConfirmed" />
 </template>

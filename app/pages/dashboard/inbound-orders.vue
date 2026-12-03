@@ -1,32 +1,50 @@
 <script setup lang="ts">
-import type { Row } from '@tanstack/vue-table'
-import type { BaseParams, Customer, InboundOrder, Product } from '~/models'
-import type { InboundOrderFormPayload } from '~/components/form/inbound-order/FormCreateEditInboundOrder.vue'
-import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
 import { watchDebounced } from '@vueuse/core'
-const store = useInboundOrderStore()
+import type { Row } from '@tanstack/vue-table'
+import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
+import type { InboundOrderFormPayload } from '~/components/form/inbound-order/FormCreateEditInboundOrder.vue'
+import type { BaseParams, Customer, InboundOrder, Product } from '~/models'
+
+// Stores and state
+const inboundOrderStore = useInboundOrderStore()
 const customerStore = useCustomerStore()
 const productStore = useProductStore()
-const { orders, pagination } = storeToRefs(store)
+const warehouseStore = useWarehouseStore()
+
+const { orders, pagination } = storeToRefs(inboundOrderStore)
 const { customers } = storeToRefs(customerStore)
 const { products } = storeToRefs(productStore)
+const { warehouses } = storeToRefs(warehouseStore)
+
 const toast = useToast()
 const UButton = resolveComponent('UButton')
 const UBadge = resolveComponent('UBadge')
 const USelect = resolveComponent('USelect')
-const openForm = ref(false)
-const openDelete = ref(false)
-const selected = ref<InboundOrder>()
+
+const isFormOpen = ref(false)
+const isDeleteDialogOpen = ref(false)
+const selectedOrder = ref<InboundOrder>()
 const search = ref('')
-let timer: ReturnType<typeof setTimeout> | undefined
-const query = reactive<BaseParams>({ page: 1, page_size: 20, search: '' })
+const query = reactive<BaseParams>({
+   page: 1,
+   page_size: 20,
+   search: '',
+})
+
 const statuses = ['DRAFT', 'OPEN', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED']
 const statusOptions = statuses.map((value) => ({
    label: value.replaceAll('_', ' '),
    value,
 }))
-const statusColor = (status: string) =>
-   status === 'RECEIVED' ? 'success' : status === 'CANCELLED' ? 'error' : status === 'OPEN' || status === 'PARTIALLY_RECEIVED' ? 'primary' : 'neutral'
+
+function getStatusColor(status: string) {
+   if (status === 'RECEIVED') return 'success'
+   if (status === 'CANCELLED') return 'error'
+   if (status === 'OPEN' || status === 'PARTIALLY_RECEIVED') return 'primary'
+   return 'neutral'
+}
+
+// Table
 const columns = [
    {
       accessorKey: 'order_number',
@@ -36,7 +54,7 @@ const columns = [
    {
       accessorKey: 'customer_id',
       header: 'Customer',
-      cell: ({ row }: { row: Row<InboundOrder> }) => customers.value.find((x) => x.id === row.original.customer_id)?.name || row.original.customer_id,
+      cell: ({ row }: { row: Row<InboundOrder> }) => customers.value.find((customer: Customer) => customer.id === row.original.customer_id)?.name || row.original.customer_id,
    },
    {
       accessorKey: 'expected_arrival_at',
@@ -51,7 +69,7 @@ const columns = [
    {
       accessorKey: 'status',
       header: 'Status',
-      cell: ({ row }: { row: Row<InboundOrder> }) => h(UBadge, { color: statusColor(row.original.status), variant: 'subtle' }, () => row.original.status.replaceAll('_', ' ')),
+      cell: ({ row }: { row: Row<InboundOrder> }) => h(UBadge, { color: getStatusColor(row.original.status), variant: 'subtle' }, () => row.original.status.replaceAll('_', ' ')),
    },
    {
       accessorKey: 'items',
@@ -70,7 +88,7 @@ const columns = [
                size: 'sm',
                class: 'w-36',
                'aria-label': 'Update status',
-               onUpdateModelValue: (value: string) => changeStatus(row.original, value),
+               onUpdateModelValue: (status: string) => updateOrderStatus(row.original, status),
             }),
             h(UButton, {
                icon: 'i-lucide-pencil',
@@ -78,53 +96,72 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': 'Edit',
-               onClick: () => onEdit(row.original),
+               onClick: () => openEditForm(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-trash-2',
                color: 'error',
                variant: 'soft',
                size: 'sm',
-               loading: store.isLoading('inboundOrder.remove'),
+               loading: inboundOrderStore.isLoading('inboundOrder.remove'),
                'aria-label': 'Hapus',
-               onClick: () => onDelete(row.original),
+               onClick: () => openDeleteDialog(row.original),
             }),
          ]),
    },
 ]
-async function load() {
-   await store.findAll({ ...query })
+
+// Data loading
+async function loadOrders() {
+   await inboundOrderStore.findAll({ ...query })
 }
-async function loadOptions() {
-   await Promise.all([customerStore.findAllCustomers({ page: 1, page_size: 100, search: '' }), productStore.findAllProducts({ page: 1, page_size: 100, search: '' })])
+
+async function loadFormOptions() {
+   await Promise.all([
+      customerStore.findAllCustomers({ page: 1, page_size: 100, search: '' }),
+      productStore.findAllProducts({ page: 1, page_size: 100, search: '' }),
+      warehouseStore.findAllWarehouses({ page: 1, page_size: 100, search: '' }),
+   ])
 }
-async function onEdit(item: InboundOrder) {
-   selected.value = item
-   openForm.value = true
-   const detail = await store.findById(item.id)
+
+// Form actions
+function openCreateForm() {
+   selectedOrder.value = undefined
+   isFormOpen.value = true
+}
+
+async function openEditForm(order: InboundOrder) {
+   selectedOrder.value = order
+   isFormOpen.value = true
+
+   const detail = await inboundOrderStore.findById(order.id)
    if (detail?.ok) {
-      selected.value = detail.data.data
-      if (!detail.data.data.items) await store.findAllItems(item.id)
+      selectedOrder.value = detail.data.data
+      if (!detail.data.data.items) {
+         await inboundOrderStore.findAllItems(order.id)
+      }
    }
 }
-function onDelete(item: InboundOrder) {
-   selected.value = item
-   openDelete.value = true
-}
+
 function closeForm() {
-   openForm.value = false
-   selected.value = undefined
+   isFormOpen.value = false
+   selectedOrder.value = undefined
 }
-async function onSubmit({ payload }: { payload: InboundOrderFormPayload }) {
+
+async function submitForm({ payload }: { payload: InboundOrderFormPayload }) {
    try {
-      if (selected.value) await store.update(selected.value.id, payload)
-      else await store.create(payload as Extract<InboundOrderFormPayload, { customer_id: string }>)
+      if (selectedOrder.value) {
+         await inboundOrderStore.update(selectedOrder.value.id, payload)
+      } else {
+         await inboundOrderStore.create(payload as Extract<InboundOrderFormPayload, { customer_id: string }>)
+      }
+
       toast.add({
-         title: `Inbound order berhasil ${selected.value ? 'diperbarui' : 'dibuat'}`,
+         title: `Inbound order berhasil ${selectedOrder.value ? 'diperbarui' : 'dibuat'}`,
          color: 'success',
       })
       closeForm()
-      await load()
+      await loadOrders()
    } catch (error) {
       toast.add({
          title: 'Gagal menyimpan inbound order',
@@ -133,40 +170,51 @@ async function onSubmit({ payload }: { payload: InboundOrderFormPayload }) {
       })
    }
 }
-async function changeStatus(item: InboundOrder, status: string) {
-   if (status === item.status) return
+
+// Status and delete actions
+async function updateOrderStatus(order: InboundOrder, status: string) {
+   if (status === order.status) return
+
    try {
-      await store.updateStatus(item.id, { status })
-      item.status = status
+      await inboundOrderStore.updateStatus(order.id, { status })
+      order.status = status
       toast.add({ title: 'Status berhasil diperbarui', color: 'success' })
    } catch {
       toast.add({ title: 'Gagal memperbarui status', color: 'error' })
    }
 }
+
+function openDeleteDialog(order: InboundOrder) {
+   selectedOrder.value = order
+   isDeleteDialogOpen.value = true
+}
+
 async function confirmDelete() {
-   if (!selected.value) return
+   if (!selectedOrder.value) return
+
    try {
-      await store.deleteOrder(selected.value.id)
-      openDelete.value = false
-      selected.value = undefined
-      if (orders.value.length === 1 && query.page > 1) query.page--
+      await inboundOrderStore.deleteOrder(selectedOrder.value.id)
+      isDeleteDialogOpen.value = false
+      selectedOrder.value = undefined
+
+      if (orders.value.length === 1 && query.page > 1) {
+         query.page -= 1
+      }
+
       toast.add({
          title: 'Inbound order berhasil dihapus',
          color: 'success',
       })
-      await load()
+      await loadOrders()
    } catch {
       toast.add({ title: 'Gagal menghapus inbound order', color: 'error' })
    }
 }
-function pageChange(page: number) {
-   query.page = page
-   load()
-}
 
-function onCreateInboundOrder() {
-   selected.value = undefined
-   openForm.value = true
+// Search and pagination
+function changePage(page: number) {
+   query.page = page
+   loadOrders()
 }
 
 watchDebounced(
@@ -174,40 +222,46 @@ watchDebounced(
    (value) => {
       query.search = value.trim()
       query.page = 1
-      load()
+      loadOrders()
    },
    { debounce: 200 }
 )
 
+// Page setup
 onMounted(async () => {
-   await Promise.all([load(), loadOptions()])
+   await Promise.all([loadOrders(), loadFormOptions()])
 })
+
 definePageMeta({
    layout: 'dashboard',
    ssr: false,
    middleware: ['auth', 'permission'],
    permission: 'inbound-order:read',
 })
+
 useHead({ title: 'Dashboard | Inbound Orders' })
 </script>
+
 <template>
    <div class="flex h-full min-h-0 flex-col gap-5">
-      <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
          <div>
             <h1 class="text-xl font-semibold text-highlighted">Inbound Orders</h1>
             <p class="mt-1 text-sm text-muted">Kelola penerimaan barang dari customer.</p>
          </div>
-         <UButton icon="i-lucide-plus" label="Tambah inbound order" color="primary" @click="onCreateInboundOrder" />
-      </div>
+         <UButton icon="i-lucide-plus" label="Inbound order" color="primary" @click="openCreateForm" />
+      </header>
+
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari order number..." class="w-full sm:max-w-sm" />
+         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari order number..." class="w-full sm:max-w-sm" aria-label="Cari inbound order" />
          <p class="text-sm text-muted">{{ pagination.total_items }} order</p>
       </div>
+
       <div class="min-h-0 flex-1 overflow-auto rounded-lg border border-default bg-default">
          <UTable
             :data="orders"
             :columns="columns"
-            :loading="store.isLoading('inboundOrder.findAll')"
+            :loading="inboundOrderStore.isLoading('inboundOrder.findAll')"
             loading-color="primary"
             loading-animation="carousel"
             class="min-w-250"
@@ -215,6 +269,7 @@ useHead({ title: 'Dashboard | Inbound Orders' })
             :empty="search ? 'Order tidak ditemukan.' : 'Belum ada inbound order.'"
          />
       </div>
+
       <div class="flex justify-end">
          <UPagination
             v-if="pagination.total_pages > 1"
@@ -222,18 +277,26 @@ useHead({ title: 'Dashboard | Inbound Orders' })
             :page-count="pagination.page_size"
             :total="pagination.total_items"
             show-edges
-            @update:page="pageChange"
+            @update:page="changePage"
          />
       </div>
-      <FormInboundOrderFormCreateEditInboundOrder
-         v-model:open="openForm"
-         :data="selected"
-         :customers="customers"
-         :products="products"
-         :loading="store.isLoading('inboundOrder.create') || store.isLoading('inboundOrder.update') || store.isLoading('inboundOrder.findById')"
-         @close="closeForm"
-         @submit="onSubmit"
-      />
-      <DeleteConfirmationModal v-model:open="openDelete" :item-name="selected?.order_number" :loading="store.isLoading('inboundOrder.remove')" @delete="confirmDelete" />
    </div>
+
+   <FormInboundOrderFormCreateEditInboundOrder
+      v-model:open="isFormOpen"
+      :data="selectedOrder"
+      :customers="customers"
+      :products="products"
+      :warehouses="warehouses"
+      :loading="inboundOrderStore.isLoading('inboundOrder.create') || inboundOrderStore.isLoading('inboundOrder.update') || inboundOrderStore.isLoading('inboundOrder.findById')"
+      @close="closeForm"
+      @submit="submitForm"
+   />
+
+   <DeleteConfirmationModal
+      v-model:open="isDeleteDialogOpen"
+      :item-name="selectedOrder?.order_number"
+      :loading="inboundOrderStore.isLoading('inboundOrder.remove')"
+      @delete="confirmDelete"
+   />
 </template>

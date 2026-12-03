@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import type { Row } from '@tanstack/vue-table'
-import type { BaseParams, Customer } from '~/models'
-import type { CustomerFormPayload } from '~/components/form/customer/FormCreateEditCustomer.vue'
-import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
 import { watchDebounced } from '@vueuse/core'
+import type { Row } from '@tanstack/vue-table'
+import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
+import type { CustomerFormPayload } from '~/components/form/customer/FormCreateEditCustomer.vue'
+import type { BaseParams, Customer } from '~/models'
 
-const store = useCustomerStore()
-const { customers, customerPagination } = storeToRefs(store)
+// Stores and state
+const customerStore = useCustomerStore()
+const { customers, customerPagination } = storeToRefs(customerStore)
 const toast = useToast()
 const UButton = resolveComponent('UButton')
 const UBadge = resolveComponent('UBadge')
-const openForm = ref(false)
-const openDelete = ref(false)
-const selected = ref<Customer>()
+
+const isFormOpen = ref(false)
+const isDeleteDialogOpen = ref(false)
+const selectedCustomer = ref<Customer>()
 const search = ref('')
-let timer: ReturnType<typeof setTimeout> | undefined
-const query = reactive<BaseParams>({ page: 1, page_size: 20, search: '' })
+const query = reactive<BaseParams>({
+   page: 1,
+   page_size: 20,
+   search: '',
+})
+
+// Table
 const columns = [
    {
       accessorKey: 'code',
@@ -41,10 +48,10 @@ const columns = [
          h(
             UBadge,
             {
-               color: row.original.status === 'ACTIVE' ? 'success' : 'neutral',
+               color: row.original.status === 'active' ? 'success' : 'neutral',
                variant: 'subtle',
             },
-            () => (row.original.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif')
+            () => (row.original.status === 'active' ? 'Aktif' : 'Nonaktif')
          ),
    },
    {
@@ -58,47 +65,59 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': `Edit ${row.original.name}`,
-               onClick: () => onEdit(row.original),
+               onClick: () => openEditForm(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-trash-2',
                color: 'error',
                variant: 'soft',
                size: 'sm',
-               loading: store.isLoading('customer.remove'),
+               loading: customerStore.isLoading('customer.remove'),
                'aria-label': `Hapus ${row.original.name}`,
-               onClick: () => onDelete(row.original),
+               onClick: () => openDeleteDialog(row.original),
             }),
          ]),
    },
 ]
-async function load() {
-   await store.findAllCustomers({ ...query })
+
+// Data loading
+async function loadCustomers() {
+   await customerStore.findAllCustomers({ ...query })
 }
-async function onEdit(item: Customer) {
-   selected.value = item
-   openForm.value = true
-   const detail = await store.findById(item.id)
-   if (detail?.ok) selected.value = detail.data.data
+
+// Form actions
+function openCreateForm() {
+   selectedCustomer.value = undefined
+   isFormOpen.value = true
 }
-function onDelete(item: Customer) {
-   selected.value = item
-   openDelete.value = true
+
+async function openEditForm(customer: Customer) {
+   selectedCustomer.value = customer
+   isFormOpen.value = true
+
+   const detail = await customerStore.findById(customer.id)
+   if (detail?.ok) selectedCustomer.value = detail.data.data
 }
+
 function closeForm() {
-   openForm.value = false
-   selected.value = undefined
+   isFormOpen.value = false
+   selectedCustomer.value = undefined
 }
-async function onSubmit({ payload }: { payload: CustomerFormPayload }) {
+
+async function submitForm({ payload }: { payload: CustomerFormPayload }) {
    try {
-      if (selected.value) await store.update(selected.value.id, payload as Exclude<CustomerFormPayload, { code: string }>)
-      else await store.create(payload as Extract<CustomerFormPayload, { code: string }>)
+      if (selectedCustomer.value) {
+         await customerStore.update(selectedCustomer.value.id, payload as Exclude<CustomerFormPayload, { code: string }>)
+      } else {
+         await customerStore.create(payload as Extract<CustomerFormPayload, { code: string }>)
+      }
+
       toast.add({
-         title: `Customer berhasil ${selected.value ? 'diperbarui' : 'dibuat'}`,
+         title: `Customer berhasil ${selectedCustomer.value ? 'diperbarui' : 'dibuat'}`,
          color: 'success',
       })
       closeForm()
-      await load()
+      await loadCustomers()
    } catch (error) {
       toast.add({
          title: 'Gagal menyimpan customer',
@@ -107,15 +126,27 @@ async function onSubmit({ payload }: { payload: CustomerFormPayload }) {
       })
    }
 }
+
+// Delete actions
+function openDeleteDialog(customer: Customer) {
+   selectedCustomer.value = customer
+   isDeleteDialogOpen.value = true
+}
+
 async function confirmDelete() {
-   if (!selected.value) return
+   if (!selectedCustomer.value) return
+
    try {
-      await store.deleteCustomer(selected.value.id)
-      openDelete.value = false
-      selected.value = undefined
-      if (customers.value.length === 1 && query.page > 1) query.page--
+      await customerStore.deleteCustomer(selectedCustomer.value.id)
+      isDeleteDialogOpen.value = false
+      selectedCustomer.value = undefined
+
+      if (customers.value.length === 1 && query.page > 1) {
+         query.page -= 1
+      }
+
       toast.add({ title: 'Customer berhasil dihapus', color: 'success' })
-      await load()
+      await loadCustomers()
    } catch (error) {
       toast.add({
          title: 'Gagal menghapus customer',
@@ -124,49 +155,56 @@ async function confirmDelete() {
       })
    }
 }
-function pageChange(page: number) {
+
+// Search and pagination
+function changePage(page: number) {
    query.page = page
-   load()
+   loadCustomers()
 }
-function onCreateCustomer() {
-   selected.value = undefined
-   openForm.value = true
-}
+
 watchDebounced(
    search,
    (value) => {
       query.search = value.trim()
       query.page = 1
-      load()
+      loadCustomers()
    },
    { debounce: 200 }
 )
-onBeforeUnmount(() => {
-   if (timer) clearTimeout(timer)
+
+// Page setup
+onMounted(loadCustomers)
+
+definePageMeta({
+   layout: 'dashboard',
+   ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'customer:read',
 })
-onMounted(load)
-definePageMeta({ layout: 'dashboard', ssr: false, middleware: ['auth', 'permission'], permission: 'customer:read' })
+
 useHead({ title: 'Dashboard | Customer' })
 </script>
 
 <template>
    <div class="flex h-full min-h-0 flex-col gap-5">
-      <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
          <div>
             <h1 class="text-xl font-semibold text-highlighted">Customers</h1>
             <p class="mt-1 text-sm text-muted">Kelola data customer dan kontaknya.</p>
          </div>
-         <UButton icon="i-lucide-plus" label="Tambah customer" color="primary" @click="onCreateCustomer" />
-      </div>
+         <UButton icon="i-lucide-plus" label="Tambah customer" color="primary" @click="openCreateForm" />
+      </header>
+
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari kode, nama, email, atau telepon..." class="w-full sm:max-w-sm" />
+         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari kode, nama, email, atau telepon..." class="w-full sm:max-w-sm" aria-label="Cari customer" />
          <p class="text-sm text-muted">{{ customerPagination.total_items }} customer</p>
       </div>
+
       <div class="min-h-0 flex-1 overflow-auto rounded-lg border border-default bg-default">
          <UTable
             :data="customers"
             :columns="columns"
-            :loading="store.isLoading('customer.findAll')"
+            :loading="customerStore.isLoading('customer.findAll')"
             loading-color="primary"
             loading-animation="carousel"
             class="min-w-220"
@@ -174,6 +212,7 @@ useHead({ title: 'Dashboard | Customer' })
             :empty="search ? 'Customer tidak ditemukan.' : 'Belum ada customer.'"
          />
       </div>
+
       <div class="flex justify-end">
          <UPagination
             v-if="customerPagination.total_pages > 1"
@@ -181,16 +220,18 @@ useHead({ title: 'Dashboard | Customer' })
             :page-count="customerPagination.page_size"
             :total="customerPagination.total_items"
             show-edges
-            @update:page="pageChange"
+            @update:page="changePage"
          />
       </div>
    </div>
+
    <FormCustomerFormCreateEditCustomer
-      v-model:open="openForm"
-      :data="selected"
-      :loading="store.isLoading('customer.create') || store.isLoading('customer.update') || store.isLoading('customer.findById')"
+      v-model:open="isFormOpen"
+      :data="selectedCustomer"
+      :loading="customerStore.isLoading('customer.create') || customerStore.isLoading('customer.update') || customerStore.isLoading('customer.findById')"
       @close="closeForm"
-      @submit="onSubmit"
+      @submit="submitForm"
    />
-   <DeleteConfirmationModal v-model:open="openDelete" :item-name="selected?.name" :loading="store.isLoading('customer.remove')" @delete="confirmDelete" />
+
+   <DeleteConfirmationModal v-model:open="isDeleteDialogOpen" :item-name="selectedCustomer?.name" :loading="customerStore.isLoading('customer.remove')" @delete="confirmDelete" />
 </template>

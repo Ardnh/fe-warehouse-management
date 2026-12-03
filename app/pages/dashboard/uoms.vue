@@ -1,27 +1,34 @@
 <script setup lang="ts">
-import type { Row } from '@tanstack/vue-table'
-import type { BaseParams, Uom } from '~/models'
-import type { UomFormPayload } from '~/components/form/uom/FormCreateEditUom.vue'
-import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
 import { watchDebounced } from '@vueuse/core'
+import type { Row } from '@tanstack/vue-table'
+import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
+import type { UomFormPayload } from '~/components/form/uom/FormCreateEditUom.vue'
+import type { BaseParams, Uom } from '~/models'
 
+// Store and state
 const uomStore = useUomStore()
 const { uoms, uomPagination } = storeToRefs(uomStore)
 const toast = useToast()
-
 const UButton = resolveComponent('UButton')
 const UBadge = resolveComponent('UBadge')
 
-const openForm = ref(false)
-const openDelete = ref(false)
+const isFormOpen = ref(false)
+const isDeleteDialogOpen = ref(false)
 const selectedUom = ref<Uom>()
 const search = ref('')
-let searchTimer: ReturnType<typeof setTimeout> | undefined
+const query = reactive<BaseParams>({
+   page: 1,
+   page_size: 20,
+   search: '',
+})
 
-const query = reactive<BaseParams>({ page: 1, page_size: 20, search: '' })
+function formatDate(value: string) {
+   return new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'medium',
+   }).format(new Date(value))
+}
 
-const formatDate = (value: string) => new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(value))
-
+// Table
 const columns = [
    {
       accessorKey: 'code',
@@ -54,21 +61,22 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': `Edit ${row.original.name}`,
-               onClick: () => onEdit(row.original),
+               onClick: () => openEditForm(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-trash-2',
                color: 'error',
                variant: 'soft',
                size: 'sm',
-               'aria-label': `Hapus ${row.original.name}`,
                loading: uomStore.isLoading('uom.remove'),
-               onClick: () => onDelete(row.original),
+               'aria-label': `Hapus ${row.original.name}`,
+               onClick: () => openDeleteDialog(row.original),
             }),
          ]),
    },
 ]
 
+// Data loading
 async function loadUoms() {
    try {
       await uomStore.findAllUoms({ ...query })
@@ -82,9 +90,15 @@ async function loadUoms() {
    }
 }
 
-async function onEdit(uom: Uom) {
+// Form actions
+function openCreateForm() {
+   selectedUom.value = undefined
+   isFormOpen.value = true
+}
+
+async function openEditForm(uom: Uom) {
    selectedUom.value = uom
-   openForm.value = true
+   isFormOpen.value = true
 
    try {
       const detail = await uomStore.findById(uom.id)
@@ -98,24 +112,27 @@ async function onEdit(uom: Uom) {
    }
 }
 
-function onDelete(uom: Uom) {
-   selectedUom.value = uom
-   openDelete.value = true
-}
-
 function closeForm() {
-   openForm.value = false
+   isFormOpen.value = false
    selectedUom.value = undefined
 }
 
-async function onFormSubmit({ payload }: { payload: UomFormPayload }) {
+async function submitForm({ payload }: { payload: UomFormPayload }) {
    try {
       const result = selectedUom.value ? await uomStore.update(selectedUom.value.id, payload) : await uomStore.create(payload as Extract<UomFormPayload, { code: string }>)
+
       if (!result.ok) {
-         toast.add({ title: result.error?.message ?? 'Gagal menyimpan UOM', color: 'error' })
+         toast.add({
+            title: result.error?.message ?? 'Gagal menyimpan UOM',
+            color: 'error',
+         })
          return
       }
-      toast.add({ title: `UOM berhasil ${selectedUom.value ? 'diperbarui' : 'dibuat'}`, color: 'success' })
+
+      toast.add({
+         title: `UOM berhasil ${selectedUom.value ? 'diperbarui' : 'dibuat'}`,
+         color: 'success',
+      })
       closeForm()
       await loadUoms()
    } catch (error) {
@@ -128,18 +145,29 @@ async function onFormSubmit({ payload }: { payload: UomFormPayload }) {
    }
 }
 
-async function onDeleteConfirmed() {
+// Delete actions
+function openDeleteDialog(uom: Uom) {
+   selectedUom.value = uom
+   isDeleteDialogOpen.value = true
+}
+
+async function confirmDelete() {
    if (!selectedUom.value) return
 
    try {
       const result = await uomStore.deleteUom(selectedUom.value.id)
       if (!result.ok) {
-         toast.add({ title: result.error?.message ?? 'Gagal menghapus UOM', color: 'error' })
+         toast.add({
+            title: result.error?.message ?? 'Gagal menghapus UOM',
+            color: 'error',
+         })
          return
       }
-      openDelete.value = false
+
+      isDeleteDialogOpen.value = false
       selectedUom.value = undefined
       if (uoms.value.length === 1 && query.page > 1) query.page -= 1
+
       toast.add({ title: 'UOM berhasil dihapus', color: 'success' })
       await loadUoms()
    } catch (error) {
@@ -151,14 +179,10 @@ async function onDeleteConfirmed() {
    }
 }
 
-function onPageChange(page: number) {
+// Search and pagination
+function changePage(page: number) {
    query.page = page
    loadUoms()
-}
-
-function onAddUoms() {
-   selectedUom.value = undefined
-   openForm.value = true
 }
 
 watchDebounced(
@@ -171,29 +195,28 @@ watchDebounced(
    { debounce: 200 }
 )
 
-onBeforeUnmount(() => {
-   if (searchTimer) clearTimeout(searchTimer)
-})
-
+// Page setup
 onMounted(loadUoms)
+
 definePageMeta({
    layout: 'dashboard',
    ssr: false,
    middleware: ['auth', 'permission'],
    permission: 'uoms:read',
 })
+
 useHead({ title: 'Dashboard | UOMs' })
 </script>
 
 <template>
    <div class="flex h-full min-h-0 flex-col gap-5">
-      <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
          <div>
             <h1 class="text-xl font-semibold text-highlighted">UOMs</h1>
             <p class="mt-1 text-sm text-muted">Kelola satuan ukuran yang digunakan dalam operasional warehouse.</p>
          </div>
-         <UButton icon="i-lucide-plus" label="Tambah UOM" color="primary" @click="onAddUoms" />
-      </div>
+         <UButton icon="i-lucide-plus" label="Tambah UOM" color="primary" @click="openCreateForm" />
+      </header>
 
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
          <UInput v-model="search" icon="i-lucide-search" placeholder="Cari kode, nama, atau tipe..." class="w-full sm:max-w-sm" aria-label="Cari UOM" />
@@ -220,17 +243,18 @@ useHead({ title: 'Dashboard | UOMs' })
             :page-count="uomPagination.page_size"
             :total="uomPagination.total_items"
             show-edges
-            @update:page="onPageChange"
+            @update:page="changePage"
          />
       </div>
    </div>
+
    <FormUomFormCreateEditUom
-      v-model:open="openForm"
+      v-model:open="isFormOpen"
       :data="selectedUom"
       :loading="uomStore.isLoading('uom.create') || uomStore.isLoading('uom.update') || uomStore.isLoading('uom.findById')"
       @close="closeForm"
-      @submit="onFormSubmit"
+      @submit="submitForm"
    />
 
-   <DeleteConfirmationModal v-model:open="openDelete" :item-name="selectedUom?.name" :loading="uomStore.isLoading('uom.remove')" @delete="onDeleteConfirmed" />
+   <DeleteConfirmationModal v-model:open="isDeleteDialogOpen" :item-name="selectedUom?.name" :loading="uomStore.isLoading('uom.remove')" @delete="confirmDelete" />
 </template>

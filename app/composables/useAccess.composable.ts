@@ -6,8 +6,6 @@ export const useAccess = () => {
    const hasAccess = (reqAccess: string): boolean => permissionSet.value.has(reqAccess)
 
    const hasAccessModule = (moduleName: string): boolean => {
-      console.log(getPermissions.value)
-
       return getPermissions.value.some((permission) => {
          const [module] = permission.split(':')
          return `${module}:` === moduleName

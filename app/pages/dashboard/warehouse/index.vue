@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { BreadcrumbItem } from '@nuxt/ui'
-import type { Row } from '@tanstack/vue-table'
-import type { BaseParams, Location, Warehouse } from '~/models'
-import type { WarehouseFormPayload } from '~/components/form/warehouse/FormCreateEditWarehouse.vue'
-import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
 import { watchDebounced } from '@vueuse/core'
+import type { Row } from '@tanstack/vue-table'
+import DeleteConfirmationModal from '~/components/modal/DeleteConfirmationModal.vue'
+import type { WarehouseFormPayload } from '~/components/form/warehouse/FormCreateEditWarehouse.vue'
+import type { BaseParams, Warehouse } from '~/models'
 
+// Stores and state
 const router = useRouter()
 const warehouseStore = useWarehouseStore()
 const locationStore = useLocationStore()
@@ -14,12 +14,18 @@ const { locations } = storeToRefs(locationStore)
 const toast = useToast()
 const UButton = resolveComponent('UButton')
 const UBadge = resolveComponent('UBadge')
-const openForm = ref(false)
-const openDelete = ref(false)
-const selected = ref<Warehouse>()
+
+const isFormOpen = ref(false)
+const isDeleteDialogOpen = ref(false)
+const selectedWarehouse = ref<Warehouse>()
 const search = ref('')
-let timer: ReturnType<typeof setTimeout> | undefined
-const query = reactive<BaseParams>({ page: 1, page_size: 20, search: '' })
+const query = reactive<BaseParams>({
+   page: 1,
+   page_size: 20,
+   search: '',
+})
+
+// Table
 const columns = [
    {
       accessorKey: 'location',
@@ -56,7 +62,10 @@ const columns = [
    {
       accessorKey: 'updated_at',
       header: 'Terakhir diubah',
-      cell: ({ row }: { row: Row<Warehouse> }) => new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(row.original.updated_at)),
+      cell: ({ row }: { row: Row<Warehouse> }) =>
+         new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'medium',
+         }).format(new Date(row.original.updated_at)),
    },
    {
       id: 'actions',
@@ -70,7 +79,7 @@ const columns = [
                size: 'sm',
                loading: warehouseStore.isLoading('warehouse.remove'),
                'aria-label': 'Hapus',
-               onClick: () => onDelete(row.original),
+               onClick: () => openDeleteDialog(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-pencil',
@@ -78,7 +87,7 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': 'Edit',
-               onClick: () => onEdit(row.original),
+               onClick: () => openEditForm(row.original),
             }),
             h(UButton, {
                icon: 'i-lucide-external-link',
@@ -86,15 +95,17 @@ const columns = [
                variant: 'soft',
                size: 'sm',
                'aria-label': 'Lihat',
-               onClick: () => onView(row.original),
+               onClick: () => viewWarehouse(row.original),
             }),
          ]),
    },
 ]
 
-async function load() {
+// Data loading
+async function loadWarehouses() {
    await warehouseStore.findAllWarehouses({ ...query })
 }
+
 async function loadLocations() {
    await locationStore.findAllLocations({
       page: 1,
@@ -102,39 +113,46 @@ async function loadLocations() {
       search: '',
    })
 }
-async function onEdit(item: Warehouse) {
-   selected.value = item
-   openForm.value = true
-   const detail = await warehouseStore.findById(item.id)
-   if (detail.ok) selected.value = detail.data.data
+
+// Form actions
+function openCreateForm() {
+   selectedWarehouse.value = undefined
+   isFormOpen.value = true
 }
-function onDelete(item: Warehouse) {
-   selected.value = item
-   openDelete.value = true
+
+async function openEditForm(warehouse: Warehouse) {
+   selectedWarehouse.value = warehouse
+   isFormOpen.value = true
+
+   const detail = await warehouseStore.findById(warehouse.id)
+   if (detail.ok) selectedWarehouse.value = detail.data.data
 }
-function onView(item: Warehouse) {
-   const id = item.id
-   router.push(`/dashboard/warehouse/${id}`)
-}
+
 function closeForm() {
-   openForm.value = false
-   selected.value = undefined
+   isFormOpen.value = false
+   selectedWarehouse.value = undefined
 }
-async function onSubmit({ payload }: { payload: WarehouseFormPayload }) {
+
+async function submitForm({ payload }: { payload: WarehouseFormPayload }) {
    try {
-      const result = selected.value
-         ? await warehouseStore.update(selected.value.id, payload)
+      const result = selectedWarehouse.value
+         ? await warehouseStore.update(selectedWarehouse.value.id, payload)
          : await warehouseStore.create(payload as Extract<WarehouseFormPayload, { location_id: string }>)
+
       if (!result.ok) {
-         toast.add({ title: result.error?.message ?? 'Gagal menyimpan warehouse', color: 'error' })
+         toast.add({
+            title: result.error?.message ?? 'Gagal menyimpan warehouse',
+            color: 'error',
+         })
          return
       }
+
       toast.add({
-         title: `Warehouse berhasil ${selected.value ? 'diperbarui' : 'dibuat'}`,
+         title: `Warehouse berhasil ${selectedWarehouse.value ? 'diperbarui' : 'dibuat'}`,
          color: 'success',
       })
       closeForm()
-      await load()
+      await loadWarehouses()
    } catch (error) {
       toast.add({
          title: 'Gagal menyimpan warehouse',
@@ -143,62 +161,87 @@ async function onSubmit({ payload }: { payload: WarehouseFormPayload }) {
       })
    }
 }
+
+// Delete and detail actions
+function openDeleteDialog(warehouse: Warehouse) {
+   selectedWarehouse.value = warehouse
+   isDeleteDialogOpen.value = true
+}
+
 async function confirmDelete() {
-   if (!selected.value) return
+   if (!selectedWarehouse.value) return
+
    try {
-      const result = await warehouseStore.deleteWarehouse(selected.value.id)
+      const result = await warehouseStore.deleteWarehouse(selectedWarehouse.value.id)
       if (!result.ok) {
-         toast.add({ title: result.error?.message ?? 'Gagal menghapus warehouse', color: 'error' })
+         toast.add({
+            title: result.error?.message ?? 'Gagal menghapus warehouse',
+            color: 'error',
+         })
          return
       }
-      openDelete.value = false
-      selected.value = undefined
-      if (warehouses.value.length === 1 && query.page > 1) query.page--
+
+      isDeleteDialogOpen.value = false
+      selectedWarehouse.value = undefined
+      if (warehouses.value.length === 1 && query.page > 1) query.page -= 1
+
       toast.add({ title: 'Warehouse berhasil dihapus', color: 'success' })
-      await load()
+      await loadWarehouses()
    } catch {
       toast.add({ title: 'Gagal menghapus warehouse', color: 'error' })
    }
 }
-function pageChange(page: number) {
+
+function viewWarehouse(warehouse: Warehouse) {
+   router.push(`/dashboard/warehouse/${warehouse.id}`)
+}
+
+// Search and pagination
+function changePage(page: number) {
    query.page = page
-   load()
+   loadWarehouses()
 }
-function onCreateWarehouse() {
-   selected.value = undefined
-   openForm.value = true
-}
+
 watchDebounced(
    search,
    (value) => {
       query.search = value.trim()
       query.page = 1
-      load()
+      loadWarehouses()
    },
    { debounce: 200 }
 )
-onBeforeUnmount(() => {
-   if (timer) clearTimeout(timer)
-})
+
+// Page setup
 onMounted(async () => {
-   await Promise.all([load(), loadLocations()])
+   await Promise.all([loadWarehouses(), loadLocations()])
 })
-definePageMeta({ layout: 'dashboard', ssr: false })
+
+definePageMeta({
+   layout: 'dashboard',
+   ssr: false,
+   middleware: ['auth', 'permission'],
+   permission: 'warehouse:read',
+})
+
 useHead({ title: 'Dashboard | Warehouse' })
 </script>
+
 <template>
    <div class="flex h-full min-h-0 flex-col gap-5">
-      <div class="flex flex-col justify-between sm:flex-row sm:items-center">
+      <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
          <div>
             <h1 class="text-xl font-semibold text-highlighted">Warehouse</h1>
             <p class="mt-1 text-sm text-muted">Kelola warehouse berdasarkan location.</p>
          </div>
-         <UButton icon="i-lucide-plus" label="Tambah warehouse" color="primary" @click="onCreateWarehouse" />
-      </div>
+         <UButton icon="i-lucide-plus" label="Tambah warehouse" color="primary" @click="openCreateForm" />
+      </header>
+
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari location atau warehouse..." class="w-full sm:max-w-sm" />
+         <UInput v-model="search" icon="i-lucide-search" placeholder="Cari location atau warehouse..." class="w-full sm:max-w-sm" aria-label="Cari warehouse" />
          <p class="text-sm text-muted">{{ warehousePagination.total_items }} warehouse</p>
       </div>
+
       <div class="min-h-0 flex-1 overflow-auto rounded-lg border border-default bg-default">
          <UTable
             :data="warehouses"
@@ -211,6 +254,7 @@ useHead({ title: 'Dashboard | Warehouse' })
             :empty="search ? 'Warehouse tidak ditemukan.' : 'Belum ada warehouse.'"
          />
       </div>
+
       <div class="flex justify-end">
          <UPagination
             v-if="warehousePagination.total_pages > 1"
@@ -218,21 +262,23 @@ useHead({ title: 'Dashboard | Warehouse' })
             :page-count="warehousePagination.page_size"
             :total="warehousePagination.total_items"
             show-edges
-            @update:page="pageChange"
+            @update:page="changePage"
          />
       </div>
    </div>
+
    <FormWarehouseFormCreateEditWarehouse
-      v-model:open="openForm"
-      :data="selected"
+      v-model:open="isFormOpen"
+      :data="selectedWarehouse"
       :locations="locations"
       :loading="warehouseStore.isLoading('warehouse.create') || warehouseStore.isLoading('warehouse.update') || warehouseStore.isLoading('warehouse.findById')"
       @close="closeForm"
-      @submit="onSubmit"
+      @submit="submitForm"
    />
+
    <DeleteConfirmationModal
-      v-model:open="openDelete"
-      :item-name="selected?.location?.name || selected?.location_id"
+      v-model:open="isDeleteDialogOpen"
+      :item-name="selectedWarehouse?.location?.name || selectedWarehouse?.location_id"
       :loading="warehouseStore.isLoading('warehouse.remove')"
       @delete="confirmDelete"
    />
