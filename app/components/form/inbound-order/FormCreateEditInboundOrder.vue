@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import * as z from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
+import { useDateFormat } from '@vueuse/core'
 import type { CreateInboundOrderRequest, Customer, InboundOrder, Product, UpdateInboundOrderRequest, Warehouse } from '~/models'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -113,10 +114,12 @@ function onSubmit(event: FormSubmitEvent<Schema>) {
    const payload = {
       warehouse_id: event.data.warehouse_id,
       customer_id: event.data.customer_id,
-      expected_arrival_at: event.data.expected_arrival_at ? new Date(event.data.expected_arrival_at).toISOString() : undefined,
+      expected_arrival_at: event.data.expected_arrival_at ? useDateFormat(event.data.expected_arrival_at, 'YYYY-MM-DD').value : undefined,
       notes: event.data.notes || undefined,
       items,
    }
+
+   console.log(payload)
 
    emit('submit', { payload })
 }
