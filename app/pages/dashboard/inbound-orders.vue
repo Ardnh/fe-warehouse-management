@@ -88,7 +88,7 @@ const columns = [
                size: 'sm',
                class: 'w-36',
                'aria-label': 'Update status',
-               onUpdateModelValue: (status: string) => updateOrderStatus(row.original, status),
+               'onUpdate:modelValue': (status: string) => updateOrderStatus(row.original, status),
             }),
             h(UButton, {
                icon: 'i-lucide-pencil',
@@ -173,6 +173,10 @@ async function submitForm({ payload }: { payload: InboundOrderFormPayload }) {
 
 // Status and delete actions
 async function updateOrderStatus(order: InboundOrder, status: string) {
+   console.log('order')
+   console.log(order)
+   console.log(status)
+
    if (status === order.status) return
 
    try {
