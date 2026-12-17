@@ -2,7 +2,7 @@
 import * as z from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
 import { useDateFormat } from '@vueuse/core'
-import type { CreateInboundOrderRequest, Customer, InboundOrder, Product, UpdateInboundOrderRequest, Warehouse } from '~/models'
+import type { CreateInboundOrderRequest, Customer, InboundOrder, Product, UpdateInboundOrderRequest } from '~/models'
 
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
@@ -15,13 +15,13 @@ const props = withDefaults(
       data?: InboundOrder
       customers?: Customer[]
       products?: Product[]
-      warehouses?: Warehouse[]
+
       loading?: boolean
    }>(),
    {
       customers: () => [],
       products: () => [],
-      warehouses: () => [],
+
       loading: false,
    }
 )
@@ -30,7 +30,6 @@ const formId = useId()
 const isEditing = computed(() => Boolean(props.data))
 
 const schema = z.object({
-   warehouse_id: z.string().min(1, 'Warehouse wajib dipilih'),
    customer_id: z.string().min(1, 'Customer wajib dipilih'),
    expected_arrival_at: z.string().optional(),
    notes: z.string().max(1000).optional(),
@@ -49,19 +48,11 @@ type Schema = z.output<typeof schema>
 export type InboundOrderFormPayload = CreateInboundOrderRequest | UpdateInboundOrderRequest
 
 const state = reactive<Schema>({
-   warehouse_id: '',
    customer_id: '',
    expected_arrival_at: '',
    notes: '',
    items: [],
 })
-
-const warehouseOptions = computed(() =>
-   props.warehouses.map((warehouse) => ({
-      label: `${warehouse.location?.code || warehouse.location_id} · ${warehouse.location?.name || 'Warehouse'}`,
-      value: warehouse.id,
-   }))
-)
 
 const customerOptions = computed(() =>
    props.customers.map((customer) => ({
@@ -84,7 +75,6 @@ const productOptions = computed(() => {
 
 // Form state and item actions
 function resetState() {
-   state.warehouse_id = props.data?.warehouse_id ?? ''
    state.customer_id = props.data?.customer_id ?? ''
    state.expected_arrival_at = props.data?.expected_arrival_at ? props.data.expected_arrival_at.slice(0, 16) : ''
    state.notes = props.data?.notes ?? ''
@@ -112,7 +102,6 @@ function onSubmit(event: FormSubmitEvent<Schema>) {
    }))
 
    const payload = {
-      warehouse_id: event.data.warehouse_id,
       customer_id: event.data.customer_id,
       expected_arrival_at: event.data.expected_arrival_at ? useDateFormat(event.data.expected_arrival_at, 'YYYY-MM-DD').value : undefined,
       notes: event.data.notes || undefined,
@@ -142,9 +131,6 @@ watch(open, (value) => {
       <template #body>
          <UForm :id="formId" :schema="schema" :state="state" class="space-y-4" @submit="onSubmit">
             <div class="grid gap-4 sm:grid-cols-2">
-               <UFormField label="Warehouse" name="warehouse_id" required>
-                  <USelectMenu v-model="state.warehouse_id" :items="warehouseOptions" value-key="value" class="w-full" placeholder="Pilih warehouse" :disabled="loading" />
-               </UFormField>
                <UFormField label="Customer" name="customer_id" required>
                   <USelectMenu v-model="state.customer_id" :items="customerOptions" value-key="value" class="w-full" placeholder="Pilih customer" :disabled="loading" />
                </UFormField>

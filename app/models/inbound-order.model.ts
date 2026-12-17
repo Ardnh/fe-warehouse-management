@@ -8,7 +8,7 @@ export interface InboundOrderByIdResponse extends BaseResponse {
 }
 export interface InboundOrder {
    id: string
-   warehouse_id: string
+   location_id: string
    customer_id: string
    order_number: string
    status: string
@@ -23,6 +23,8 @@ export interface InboundOrderItem {
    inbound_order_id: string
    product_id: string
    expected_qty: number
+   received_qty: number
+   remaining_qty: number
    created_at: string
    updated_at: string
 }
@@ -42,14 +44,12 @@ export interface UpdateInboundOrderItemRequest {
    expected_qty: number
 }
 export interface CreateInboundOrderRequest {
-   warehouse_id: string
    customer_id: string
    expected_arrival_at?: string
    notes?: string
    items: CreateInboundOrderItemRequest[]
 }
 export interface UpdateInboundOrderRequest {
-   warehouse_id?: string
    customer_id?: string
    expected_arrival_at?: string
    notes?: string

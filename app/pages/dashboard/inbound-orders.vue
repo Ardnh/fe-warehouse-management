@@ -9,12 +9,10 @@ import type { BaseParams, Customer, InboundOrder, Product } from '~/models'
 const inboundOrderStore = useInboundOrderStore()
 const customerStore = useCustomerStore()
 const productStore = useProductStore()
-const warehouseStore = useWarehouseStore()
 
 const { orders, pagination } = storeToRefs(inboundOrderStore)
 const { customers } = storeToRefs(customerStore)
 const { products } = storeToRefs(productStore)
-const { warehouses } = storeToRefs(warehouseStore)
 
 const toast = useToast()
 const UButton = resolveComponent('UButton')
@@ -117,11 +115,7 @@ async function loadOrders() {
 }
 
 async function loadFormOptions() {
-   await Promise.all([
-      customerStore.findAllCustomers({ page: 1, page_size: 100, search: '' }),
-      productStore.findAllProducts({ page: 1, page_size: 100, search: '' }),
-      warehouseStore.findAllWarehouses({ page: 1, page_size: 100, search: '' }),
-   ])
+   await Promise.all([customerStore.findAllCustomers({ page: 1, page_size: 100, search: '' }), productStore.findAllProducts({ page: 1, page_size: 100, search: '' })])
 }
 
 // Form actions
@@ -291,7 +285,6 @@ useHead({ title: 'Dashboard | Inbound Orders' })
       :data="selectedOrder"
       :customers="customers"
       :products="products"
-      :warehouses="warehouses"
       :loading="inboundOrderStore.isLoading('inboundOrder.create') || inboundOrderStore.isLoading('inboundOrder.update') || inboundOrderStore.isLoading('inboundOrder.findById')"
       @close="closeForm"
       @submit="submitForm"
